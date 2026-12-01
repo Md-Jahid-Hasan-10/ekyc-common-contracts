@@ -35,10 +35,30 @@
     </properties>
 
     <dependencies>
-        <!-- Only the two dependencies this library is allowed to have. -->
+        <!--
+            The library's only dependencies. jackson-annotations for the annotations, and
+            jackson-databind because JsonNode (the envelope's payload type) lives in
+            jackson-databind, not jackson-annotations.
+
+            This is a correction to task 0.5's spec, which said "only jackson-annotations
+            and lombok". That was written before anyone checked where JsonNode lives, and
+            the same task offered an alternative — "JsonNode OR Map<String,Object>". We
+            chose JsonNode: it is the canonical Kafka payload type, spring-kafka's
+            JsonSerializer produces it, and it preserves field order and numeric types
+            that Map<String,Object> blurs. See decision D31 in MASTER.md.
+
+            Still no spring-boot-starter-anything here. That is the rule that matters —
+            it is what lets both deployables consume this artifact without dragging
+            Spring Boot in through it.
+        -->
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-annotations</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
             <version>${jackson.version}</version>
         </dependency>
 
@@ -47,6 +67,29 @@
             <artifactId>lombok</artifactId>
             <version>${lombok.version}</version>
             <scope>provided</scope>
+        </dependency>
+
+        <!--
+            Test-only. Needed to actually serialise and deserialise an Instant in the tests.
+            They stay test-scoped so a consumer of this library is not forced to pull them in.
+        -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.datatype</groupId>
+            <artifactId>jackson-datatype-jsr310</artifactId>
+            <version>${jackson.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>5.11.4</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <version>3.26.3</version>
+            <scope>test</scope>
         </dependency>
     </dependencies>
 
