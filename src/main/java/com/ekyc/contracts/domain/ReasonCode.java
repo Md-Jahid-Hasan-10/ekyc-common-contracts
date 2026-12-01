@@ -1,5 +1,8 @@
 package com.ekyc.contracts.domain;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
+
 /**
  * Why a check, a step or a review came out the way it did.
  *
@@ -91,9 +94,47 @@ public enum ReasonCode {
      * The stable code string the bank stores.
      *
      * <p>Never change this. It is the bank's data, not ours. See the class javadoc.
+     *
+     * <p><strong>{@code @JsonValue} makes this the string that goes on the wire.</strong>
+     * Without it Jackson serialises an enum by {@code name()}, which would mean a rename of
+     * the Java constant silently rewrote the code the bank has already stored in its own
+     * database — the exact thing the class javadoc promises cannot happen. With it, the
+     * published code string is authoritative and the constant name is free to change.
      */
+    @JsonValue
     public String code() {
         return code;
+    }
+
+    /**
+     * Reads a code back from its stable string, for Jackson.
+     *
+     * <p>Paired with {@code @JsonValue} on {@link #code()}, so the wire format round-trips
+     * through the code string rather than through the constant name.
+     *
+     * <p><strong>This fails loudly, unlike {@link #fromCode(String)}.</strong> The two have
+     * different jobs and must not be merged:
+     *
+     * <ul>
+     *   <li>{@link #fromCode(String)} is for <em>programmatic</em> lookups — reading a
+     *       stored bank record, say. An unknown code returns {@code null} so that a payload
+     *       from a future version does not crash the consumer.</li>
+     *   <li>This creator is for <em>deserialisation</em>. A JSON document carrying a code
+     *       this version does not know is malformed input, and silently coercing it into a
+     *       known code would be worse than failing: it would attribute a decision to a
+     *       reason the platform never gave. The consumer decides what to do about it.</li>
+     * </ul>
+     */
+    @JsonCreator
+    static ReasonCode fromJson(String code) {
+        ReasonCode reasonCode = fromCode(code);
+        if (reasonCode == null) {
+            throw new IllegalArgumentException(
+                    "Unknown reason code: " + code
+                            + ". A code from a future version must not be silently coerced "
+                            + "into a known one.");
+        }
+        return reasonCode;
     }
 
     /**

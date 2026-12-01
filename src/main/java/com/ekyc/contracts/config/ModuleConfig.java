@@ -146,19 +146,38 @@ public record ModuleConfig(StepType stepType,
     }
 
     /**
-     * The configured failure policy, or {@code null} if the step has none.
+     * The configured failure policy, or {@code null} if the step has none — or if the
+     * configured value is not one this version knows.
      *
      * <p>Kept off the wire format — it is a lookup, not a field.
+     *
+     * <p><strong>An unrecognised policy returns {@code null}, it does not throw.</strong> The
+     * {@code failurePolicy} on the wire is a free-form string, so a config version from a
+     * later release can carry a policy this version has never heard of. A lookup that threw
+     * would turn "a policy I do not recognise" into a crash in the middle of running a
+     * customer's journey, which is exactly the wrong place to find out. The caller decides
+     * what an unknown policy means; {@link #failurePolicyOrDefault()} is the one that picks
+     * a safe fallback.
      */
     public FailurePolicy failurePolicyOrNull() {
         if (failurePolicy == null) {
             return null;
         }
-        return FailurePolicy.valueOf(failurePolicy);
+        for (FailurePolicy policy : FailurePolicy.values()) {
+            if (policy.name().equals(failurePolicy)) {
+                return policy;
+            }
+        }
+        return null;
     }
 
     /**
-     * The configured failure policy, defaulting to {@link FailurePolicy#RETRY} when unset.
+     * The configured failure policy, defaulting to {@link FailurePolicy#RETRY} when unset —
+     * or when the configured value is not one this version knows.
+     *
+     * <p>{@code RETRY} is the safe default: it is the policy that lets the customer try
+     * again, and it does not end their journey. A policy this version cannot interpret
+     * should not be guessed at — it falls back to the one that does least harm.
      */
     public FailurePolicy failurePolicyOrDefault() {
         FailurePolicy policy = failurePolicyOrNull();

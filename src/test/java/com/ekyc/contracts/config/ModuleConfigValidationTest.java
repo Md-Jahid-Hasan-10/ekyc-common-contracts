@@ -2,6 +2,7 @@ package com.ekyc.contracts.config;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -319,5 +320,37 @@ class ModuleConfigValidationTest {
         assertEquals(ModuleConfig.FailurePolicy.SKIP,
                 new ModuleConfig(StepType.E_SIGNATURE, true, false, 5, List.of(), "SKIP")
                         .failurePolicyOrNull());
+    }
+
+    @Test
+    @DisplayName("an unrecognised failure policy returns null, it does not throw")
+    void unknownFailurePolicyReturnsNull() {
+        // The failurePolicy on the wire is a free-form string, so a config version from a
+        // later release can carry a policy this version has never heard of. A lookup that
+        // threw would crash a customer's journey over a string.
+        ModuleConfig module = new ModuleConfig(
+                StepType.EMAIL_OTP, true, false, 7, List.of(), "A_POLICY_FROM_THE_FUTURE");
+
+        assertNull(module.failurePolicyOrNull());
+    }
+
+    @Test
+    @DisplayName("an unrecognised failure policy falls back to RETRY, the safe default")
+    void unknownFailurePolicyFallsBackToRetry() {
+        // RETRY is the policy that lets the customer try again. It does not end their
+        // journey, so it is the one that does least harm when the real policy is unknown.
+        ModuleConfig module = new ModuleConfig(
+                StepType.EMAIL_OTP, true, false, 7, List.of(), "A_POLICY_FROM_THE_FUTURE");
+
+        assertEquals(ModuleConfig.FailurePolicy.RETRY, module.failurePolicyOrDefault());
+    }
+
+    @Test
+    @DisplayName("a module with no failure policy at all also returns null and defaults to RETRY")
+    void absentFailurePolicyIsNullAndDefaultsToRetry() {
+        ModuleConfig module = ModuleConfig.enabled(StepType.PHONE_OTP, 0);
+
+        assertNull(module.failurePolicyOrNull());
+        assertEquals(ModuleConfig.FailurePolicy.RETRY, module.failurePolicyOrDefault());
     }
 }
