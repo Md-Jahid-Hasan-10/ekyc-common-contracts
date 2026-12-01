@@ -7,12 +7,17 @@
     <groupId>com.ekyc</groupId>
     <artifactId>ekyc-common-contracts</artifactId>
     <!--
-        0.1.0-SNAPSHOT while the contracts library is being built (tasks 2.1-2.9).
-        This becomes the released 0.1.0 when task 2.9 lands and the contract surface
-        is frozen. Both deployables consume it via a local `mvn clean install` —
-        there is no artifact registry (decision D4).
+        0.1.0 — the first released contract surface, frozen at the end of task 2.9.
+
+        It was 0.1.0-SNAPSHOT while the library was being built (tasks 2.1-2.8), because
+        both deployables had to consume something before the surface existed. The bump to
+        0.1.0 is the signal that the contract is now stable: a change to it from here on
+        is a breaking change for every consumer, and gets a version bump of its own.
+
+        Both deployables consume it via a local `mvn clean install` — there is no artifact
+        registry (decision D4). See decision D28.
     -->
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>jar</packaging>
 
     <name>ekyc-common-contracts</name>
@@ -31,7 +36,16 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <lombok.version>1.18.36</lombok.version>
-        <jackson.version>2.18.3</jackson.version>
+        <!--
+            The Jackson version MUST match the one Spring Boot 3.5.16 manages, which is
+            2.21.4 (jackson-annotations 2.21). Boot's dependency management overrides the
+            version this POM declares, so a different pin here would mean the contract is
+            TESTED against one Jackson and RUNS against another. The wire format is the
+            contract, and the wire format is what Jackson produces — so it has to be the
+            same Jackson in both places. See decision D37.
+        -->
+        <jackson.version>2.21.4</jackson.version>
+        <jackson.annotations.version>2.21</jackson.annotations.version>
     </properties>
 
     <dependencies>
@@ -54,7 +68,7 @@
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
             <artifactId>jackson-annotations</artifactId>
-            <version>${jackson.version}</version>
+            <version>${jackson.annotations.version}</version>
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.core</groupId>
@@ -70,15 +84,30 @@
         </dependency>
 
         <!--
-            Test-only. Needed to actually serialise and deserialise an Instant in the tests.
-            They stay test-scoped so a consumer of this library is not forced to pull them in.
+            jackson-datatype-jsr310 is COMPILE scope, not test scope, and that is not
+            optional. EventEnvelope carries an `Instant` in occurredAt, and Jackson 2 will
+            not serialise java.time types without this module registered — a consumer that
+            depends only on this artifact gets:
+
+                InvalidDefinitionException: Java 8 date/time type `java.time.Instant`
+                not supported by default: add Module
+                "com.fasterxml.jackson.datatype:jackson-datatype-jsr310"
+
+            That is the artifact's own primary type being unusable out of the box. The
+            publish proof (task 2.9) is what caught it: a scratch project depending on
+            nothing but this artifact could not serialise the envelope.
+
+            It was test-scoped at first, on the reasoning that a consumer should not be
+            forced to pull it in. That reasoning was wrong — the consumer is forced to pull
+            it in whether it likes it or not, because otherwise it cannot use the contract
+            at all. See decision D37.
         -->
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>
             <artifactId>jackson-datatype-jsr310</artifactId>
             <version>${jackson.version}</version>
-            <scope>test</scope>
         </dependency>
+
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
