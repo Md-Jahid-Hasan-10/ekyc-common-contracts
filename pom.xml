@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.ekyc</groupId>
+    <artifactId>ekyc-common-contracts</artifactId>
+    <!--
+        0.1.0-SNAPSHOT while the contracts library is being built (tasks 2.1-2.9).
+        This becomes the released 0.1.0 when task 2.9 lands and the contract surface
+        is frozen. Both deployables consume it via a local `mvn clean install` —
+        there is no artifact registry (decision D4).
+    -->
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>jar</packaging>
+
+    <name>ekyc-common-contracts</name>
+    <description>
+        Shared vocabulary for the eKYC platform: DTOs, event envelopes, Kafka topic names and
+        error codes. This is a PLAIN JAR library on purpose.
+
+        It must NOT depend on spring-boot-starter-anything. Both deployables (ekyc-api and
+        ekyc-worker) depend on this artifact, and the whole point of keeping it separate is that
+        it can carry the shared vocabulary without dragging Spring Boot into every consumer.
+    </description>
+
+    <properties>
+        <java.version>21</java.version>
+        <maven.compiler.release>21</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+        <lombok.version>1.18.36</lombok.version>
+        <jackson.version>2.18.3</jackson.version>
+    </properties>
+
+    <dependencies>
+        <!-- Only the two dependencies this library is allowed to have. -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-annotations</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>${lombok.version}</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <release>${maven.compiler.release}</release>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                            <version>${lombok.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.2</version>
+            </plugin>
+
+            <!--
+                NOTE: there is deliberately NO spring-boot-maven-plugin here, and no `repackage`
+                goal. This artifact is a plain jar, not an executable fat jar. If you find
+                yourself adding a Spring dependency to this POM, stop — see decision D23.
+            -->
+        </plugins>
+    </build>
+</project>
