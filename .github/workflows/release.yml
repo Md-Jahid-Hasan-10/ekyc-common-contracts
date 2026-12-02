@@ -1,0 +1,471 @@
+# =====================================================================
+#  .github/workflows/release.yml — the contracts library's release
+#  pipeline (task 7.3).
+#
+#  DONE WHEN: a tag builds, tests and publishes the library.
+#
+#  -------------------------------------------------------------------
+#  THE CONTRACT LIBRARY IS THE ONE ARTIFACT EVERYTHING ELSE DEPENDS ON
+#
+#  Both deployables import from this library. When it changes shape,
+#  every consumer has to change with it — so the release of this
+#  library is not a deployment. It is a CONTRACT CHANGE, and the
+#  pipeline's job is to make sure a contract change cannot happen by
+#  accident.
+#
+#  THAT IS WHAT MOST OF THIS FILE IS FOR.
+#
+#  -------------------------------------------------------------------
+#  THE PLAIN-JAR RULE — THE MOST IMPORTANT CHECK IN THIS FILE
+#
+#  This artifact MUST be a plain library jar. It must never be a
+#  Spring Boot fat jar.
+#
+#  WHY IT MATTERS SO MUCH. A Spring Boot fat jar has its classes
+#  under `BOOT-INF/classes/` and its dependencies under
+#  `BOOT-INF/lib/`. A consumer that depends on it does not get the
+#  classes on its own classpath — the consumer has to understand the
+#  fat jar's internal layout to use them. The failure is confusing
+#  rather than obvious:
+#
+#      package com.ekyc.contracts.api does not exist
+#
+#  even though the jar plainly contains it. And it breaks BOTH
+#  deployables at once, because both depend on this artifact.
+#
+#  The POM says it in a comment:
+#
+#      NOTE: there is deliberately NO spring-boot-maven-plugin here,
+#      and no `repackage` goal.
+#
+#  A COMMENT IS NOT AN ENFORCEMENT. The `repackage` goal can be added
+#  by a well-meaning change — a copy-pasted plugin block from another
+#  POM, a "let's make it runnable" change — and the comment would
+#  still be there saying it must not be done.
+#
+#  So the `verify-plain-jar` step below ASSERTS it, by opening the
+#  built jar and looking for `BOOT-INF/`. If it is ever there, the
+#  release fails. The assertion is the enforcement; the comment is
+#  only the explanation.
+# =====================================================================
+
+name: Release
+
+on:
+  # A VERSION TAG. `v*.*.*` is the pattern — `v0.1.0`, `v0.2.0`.
+  # The `*.*.*` requires all three parts, so a tag like `v1` or
+  # `v0.1` does not match and cannot produce a release.
+  push:
+    tags:
+      - 'v*.*.*'
+  # A MANUAL DISPATCH, for a release that has to be re-run — a
+  # transient network failure during the publish, or a release that
+  # was rolled back and has to be re-cut.
+  #
+  # A manual dispatch with NO tag checks out the default branch and
+  # publishes that branch's version. It is a release of what is on
+  # `main` at that moment, and the version check below still applies,
+  # so it cannot publish a version that does not match the POM.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag to release (e.g. v0.1.0). Leave empty to release the current main.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout the contracts repository
+        uses: actions/checkout@v4
+        with:
+          # A tag-triggered run checks out the TAG, not the branch.
+          # A manual dispatch checks out the branch.
+          #
+          # `fetch-depth: 0` fetches the whole history, which the
+          # changelog step needs — `git log` over a shallow clone
+          # produces a changelog with one commit in it, which is not
+          # a changelog.
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      # -------------------------------------------------------------------
+      #  THE VERSION AND THE TAG MUST MATCH.
+      #
+      #  The POM says `0.1.0`. The tag says `v0.1.0`. If they disagree,
+      #  the released artifact is not the thing the tag claims to be —
+      #  and a consumer that resolves `0.1.0` from the repository gets
+      #  code that was tagged `v0.2.0`, which is the kind of mistake
+      #  that is discovered months later, by someone who assumed the
+      #  tag was authoritative.
+      #
+      #  The tag carries a `v` prefix and the POM version does not.
+      #  That is the convention (it is what git tags conventionally
+      #  look like, and it distinguishes a release tag from a branch
+      #  name), so the comparison strips the `v`.
+      # -------------------------------------------------------------------
+      - name: Verify the tag matches the POM version
+        run: |
+          set -euo pipefail
+          POM_VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' pom.xml | head -1)
+
+          if [ -z "$POM_VERSION" ]; then
+            echo "::error::Could not read a version from pom.xml"
+            exit 1
+          fi
+          echo "The POM declares version $POM_VERSION"
+
+          # A manual dispatch may name a tag; a tag-triggered run
+          # already knows its tag.
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "The release tag is $TAG"
+
+          # A tag-triggered run MUST be a version tag. A manual
+          # dispatch with an arbitrary tag is a different thing, and
+          # is allowed — but it still has to name a version.
+          TAG_VERSION="${TAG#v}"
+          if [ "$TAG_VERSION" != "$POM_VERSION" ]; then
+            echo "::error::The tag '$TAG' (version $TAG_VERSION) does not match the POM version $POM_VERSION. Bump the version in pom.xml, or tag the version that is already there."
+            exit 1
+          fi
+
+          echo "The tag and the POM version agree."
+
+      # -------------------------------------------------------------------
+      #  BUILD AND TEST.
+      #
+      #  `mvn clean install` — both. `install` writes the artifact
+      #  into the local repository, which is what the plain-jar
+      #  verification step below then examines, and it is also what a
+      #  consumer of this artifact needs to do to use it (there is no
+      #  registry — decision D4).
+      #
+      #  The tests are NOT skipped here, and that is the difference
+      #  from the API's pipeline. This library is small, its tests
+      #  take seconds, and they are the tests that protect the WIRE
+      # FORMAT — the enum names, the envelope's field names, the
+      # error codes. A change that breaks the wire format is a change
+      #  that breaks both deployables at once, in production, with
+      #  no compile error. These tests are the only thing standing
+      #  between that and a release.
+      # -------------------------------------------------------------------
+      - name: Build and test
+        run: ./mvnw -B -ntp clean install
+
+      # -------------------------------------------------------------------
+      #  THE PLAIN-JAR ASSERTION.
+      #
+      #  This is the step the whole file exists for.
+      #
+      #  It looks for `BOOT-INF/` in the built jar. If the jar is a
+      #  Spring Boot fat jar, that directory is present, and the
+      #  release fails with a message that says exactly what went
+      #  wrong and what to do about it.
+      #
+      #  It checks the CONCRETE jar rather than the POM's
+      #  configuration, because the configuration is not what matters
+      #  — the artifact is. A POM can acquire the `repackage` goal
+      #  through a parent POM, through a profile, through a plugin
+      #  management block, or by someone running `mvn
+      #  spring-boot:repackage` by hand. The jar is the fact.
+      # -------------------------------------------------------------------
+      - name: Verify the jar is a plain library jar
+        run: |
+          set -euo pipefail
+          JAR=$(ls target/ekyc-common-contracts-*.jar | grep -v original | head -1)
+          echo "Inspecting $JAR"
+
+          if [ ! -f "$JAR" ]; then
+            echo "::error::No jar was produced."
+            ls -la target/ || true
+            exit 1
+          fi
+
+          # The check itself.
+          if unzip -l "$JAR" | grep -q "BOOT-INF/"; then
+            echo "::error::The jar contains BOOT-INF/ — it is a Spring Boot FAT JAR, not a plain library jar."
+            echo "::error::Both deployables depend on this artifact, and a fat jar makes its classes invisible to them ('package com.ekyc.contracts.api does not exist')."
+            echo "::error::Remove the spring-boot-maven-plugin's repackage goal from pom.xml and rebuild."
+            unzip -l "$JAR" | grep "BOOT-INF/" | head -20
+            exit 1
+          fi
+
+          echo "The jar is a plain library jar — no BOOT-INF/ directory."
+
+          # A SECOND ASSERTION, on the same jar: the classes must
+          # actually be at the TOP level of the archive. A jar with
+          # no `BOOT-INF/` but with the classes in some other
+          # unexpected place would pass the first check and still
+          # break every consumer. So the contract's own package is
+          # asserted to be present at the root of the archive.
+          if ! unzip -l "$JAR" | grep -q "com/ekyc/contracts/"; then
+            echo "::error::The jar does not contain com/ekyc/contracts/ at its root. Its classes are not where a consumer expects them."
+            unzip -l "$JAR" | head -30
+            exit 1
+          fi
+          echo "The contract classes are at the root of the archive."
+
+      # -------------------------------------------------------------------
+      #  THE SOURCES AND JAVADOC JARS.
+      #
+      #  These are the release's other assets. They are what makes a
+      #  released library usable: the sources jar is what an IDE
+      #  attaches when a developer opens a contract class, and the
+      #  javadoc jar is what the documentation site is built from.
+      #
+      #  THEY ARE BUILT BY THE `install` ABOVE, NOT BY A SEPARATE
+      #  STEP. The POM binds both to the `package` phase, so
+      #  `mvn clean install` produces all three jars in one go —
+      #  measured:
+      #
+      #      [INFO] Building jar: target/ekyc-common-contracts-0.1.0.jar
+      #      [INFO] Building jar: target/ekyc-common-contracts-0.1.0-sources.jar
+      #      [INFO] Building jar: target/ekyc-common-contracts-0.1.0-javadoc.jar
+      #
+      #  A separate `source:jar javadoc:jar` step would run the
+      #  javadoc generation a SECOND time — which is the slowest part
+      #  of the build — to produce files that already exist.
+      # -------------------------------------------------------------------
+      - name: Confirm the sources and javadoc jars were built
+        run: |
+          set -euo pipefail
+          for pattern in "*-sources.jar" "*-javadoc.jar"; do
+            if ! ls target/ekyc-common-contracts-$pattern >/dev/null 2>&1; then
+              echo "::error::No $pattern was built. The POM's source/javadoc plugin executions did not run."
+              ls -la target/ || true
+              exit 1
+            fi
+            echo "  $(ls target/ekyc-common-contracts-$pattern)"
+          done
+
+      # -------------------------------------------------------------------
+      #  THE ARTIFACTS ARE CHECKED BEFORE THE RELEASE IS CUT.
+      #
+      #  A release that is created and then found to be missing its
+      #  jar is a release that has to be deleted, and deleting a
+      #  release is not the same as never having made it — the tag
+      #  stays, and anyone who saw the release saw a broken one.
+      #
+      #  So the assets are collected and verified first, and the
+      #  release is cut only once all three jars are present.
+      # -------------------------------------------------------------------
+      - name: Verify the release assets exist
+        run: |
+          set -euo pipefail
+
+          # THE PLAIN JAR IS MATCHED EXACTLY, NOT BY A WILDCARD.
+          #
+          # `target/ekyc-common-contracts-*.jar` matches ALL THREE
+          # jars — the plain one, the sources one and the javadoc one
+          # — because the sources and javadoc jars also end in
+          # `.jar`. Using that glob for the release command would
+          # attach the sources and javadoc jars TWICE, and a release
+          # with duplicate assets is a release that looks like it has
+          # six files when it has three.
+          #
+          # The plain jar is therefore found by taking the wildcard
+          # match and excluding the two suffixed variants.
+          PLAIN=$(ls target/ekyc-common-contracts-*.jar \
+                 | grep -v -- '-sources.jar' \
+                 | grep -v -- '-javadoc.jar' \
+                 | grep -v -- 'original' \
+                 | head -1)
+
+          SOURCES=$(ls target/ekyc-common-contracts-*-sources.jar 2>/dev/null | head -1 || true)
+          JAVADOC=$(ls target/ekyc-common-contracts-*-javadoc.jar 2>/dev/null | head -1 || true)
+
+          MISSING=0
+          for asset in "$PLAIN" "$SOURCES" "$JAVADOC"; do
+            if [ -z "$asset" ] || [ ! -f "$asset" ]; then
+              echo "::error::A release asset is missing."
+              MISSING=1
+            else
+              echo "  $asset"
+            fi
+          done
+
+          if [ "$MISSING" -ne 0 ]; then
+            echo "::error::The release assets are incomplete."
+            ls -la target/ || true
+            exit 1
+          fi
+
+          # THE THREE NAMES ARE WRITTEN TO A FILE, so the release
+          # command below attaches exactly the three verified files
+          # and not a glob that might match more.
+          printf '%s\n' "$PLAIN" "$SOURCES" "$JAVADOC" > release-assets.txt
+
+      # -------------------------------------------------------------------
+      #  THE CHANGELOG.
+      #
+      #  Generated from the git history between the previous tag and
+      #  this one. That is the comparison that matters: the changes
+      #  since the last RELEASE, not the changes since the beginning
+      #  of time.
+      #
+      #  A repository with no previous tag — the first release — has
+      #  nothing to compare against, and the changelog is the whole
+      #  history. That is handled rather than assumed.
+      # -------------------------------------------------------------------
+      - name: Generate the changelog
+        id: changelog
+        run: |
+          set -euo pipefail
+          PREVIOUS=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || echo "")
+
+          if [ -z "$PREVIOUS" ]; then
+            echo "This is the first release — the changelog covers the whole history."
+            RANGE=""
+          else
+            echo "The previous release was $PREVIOUS."
+            RANGE="${PREVIOUS}..${GITHUB_REF_NAME}"
+          fi
+
+          {
+            echo "## $GITHUB_REF_NAME"
+            echo ""
+            if [ -n "$RANGE" ]; then
+              git log --pretty=format:'- %s (%h)' "$RANGE"
+            else
+              git log --pretty=format:'- %s (%h)'
+            fi
+            echo ""
+            echo ""
+            echo "### Commits"
+            echo ""
+            echo '```'
+            if [ -n "$RANGE" ]; then
+              git log --pretty=format:'%h %ad %s' --date=short "$RANGE"
+            else
+              git log --pretty=format:'%h %ad %s' --date=short
+            fi
+            echo ""
+            echo '```'
+          } > changelog.md
+
+          echo "The changelog has $(wc -l < changelog.md) lines."
+
+      - name: Upload the release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: |
+            release-assets.txt
+            changelog.md
+          if-no-files-found: error
+          retention-days: 30
+
+      # -------------------------------------------------------------------
+      #  THE RELEASE IS CUT.
+      #
+      #  The three jars are attached, and the generated changelog
+      #  becomes the release body.
+      #
+      #  THE JAR IS ALSO PUBLISHED TO THE LOCAL MAVEN REPOSITORY,
+      #  because that is where the deployables get it from (decision
+      #  D4 — there is no artifact registry). The `mvn install` above
+      #  already did that, and the deployment of the API and the
+      #  worker therefore happens with a `mvn clean install` in the
+      #  contracts repository, exactly as the compose stack's
+      #  documentation says.
+      #
+      #  WHEN A REGISTRY IS CHOSEN, a `mvn deploy` step goes here,
+      #  with a `distributionManagement` block in the POM and a
+      #  `MAVEN_USERNAME`/`MAVEN_PASSWORD` secret. Until then the
+      #  GitHub release IS the distribution mechanism, and the
+      #  release assets are what a consumer downloads.
+      # -------------------------------------------------------------------
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          # THE THREE VERIFIED ASSETS, read from the file the
+          # verification step wrote. Not a glob — see that step for
+          # why the wildcard would attach the sources and javadoc
+          # jars twice.
+          mapfile -t ASSET_FILES < release-assets.txt
+
+          # The `||` fallback is for the re-cut case: a release for a
+          # tag that already has a release means the release was
+          # re-cut, and `gh release edit` updates the existing one
+          # rather than failing.
+          gh release create "$TAG" \
+            --title "ekyc-common-contracts $TAG" \
+            --notes-file changelog.md \
+            "${ASSET_FILES[@]}" \
+            || gh release edit "$TAG" \
+                 --title "ekyc-common-contracts $TAG" \
+                 --notes-file changelog.md \
+                 "${ASSET_FILES[@]}"
+
+          echo "The release $TAG is published."
+
+      # -------------------------------------------------------------------
+      #  THE RELEASE IS PROVED.
+      #
+      #  A release that was created and then found to be missing its
+      #  assets is a release that has to be deleted. So the assets are
+      #  listed back from the API and asserted to be there.
+      #
+      #  This is cheap and it is the difference between "the release
+      #  step ran" and "the release exists with what it should have".
+      # -------------------------------------------------------------------
+      - name: Verify the published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          fi
+
+          # The asset names are DERIVED FROM THE POM, not written out.
+          # Writing them out means the check breaks on the first
+          # version bump — and a check that breaks on a version bump
+          # is a check that gets deleted rather than fixed, because
+          # deleting it is faster and the release is obviously fine.
+          # A check that has to be updated with every release is a
+          # check that will be wrong on the release somebody is in a
+          # hurry for.
+          POM_VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' pom.xml | head -1)
+
+          ASSETS=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          echo "The published assets are:"
+          echo "$ASSETS"
+
+          for expected in \
+            "ekyc-common-contracts-${POM_VERSION}.jar" \
+            "ekyc-common-contracts-${POM_VERSION}-sources.jar" \
+            "ekyc-common-contracts-${POM_VERSION}-javadoc.jar"
+          do
+            if ! echo "$ASSETS" | grep -q "$expected"; then
+              echo "::error::The release $TAG does not have the asset $expected."
+              exit 1
+            fi
+            echo "  $expected ok"
+          done
+
+          echo "The release is complete."

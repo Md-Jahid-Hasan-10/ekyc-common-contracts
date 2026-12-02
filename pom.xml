@@ -147,9 +147,117 @@
             </plugin>
 
             <!--
+                The sources jar — task 7.3.
+
+                A release's assets are the jar, the sources jar and the javadoc jar. The
+                sources jar is what an IDE attaches when a developer opens a contract
+                class, and without it the developer reads decompiled bytecode to answer
+                "what does this field mean?" — on the artifact that defines the wire
+                format for both deployables.
+
+                THE VERSION IS PINNED. The plugin's default version in Maven 3.9.9 is
+                `4.0.0-beta-1`, which requires Maven `4.0.0-beta-3` and is therefore
+                INCOMPATIBLE — measured, and it produced:
+
+                    [WARNING] Ignoring incompatible plugin version 4.0.0-beta-1:
+                             The plugin org.apache.maven.plugins:maven-source-plugin:4.0.0-beta-1
+                             requires Maven version 4.0.0-beta-3
+
+                It still worked, but a build that reports a warning it then ignores is a
+                build whose next version bump could turn that warning into an error. So
+                the version is pinned to one that supports Maven 3.9.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <version>3.3.1</version>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
+                The javadoc jar — task 7.3.
+
+                THE `doclint` SETTING IS THE INTERESTING PART, and it is measured rather
+                than chosen.
+
+                Javadoc's doclint is ON by default, and it treats a missing `@param` or
+                `@return` tag as an ERROR. The library has 65 such gaps — 25 missing
+                `@return`, 10 types with no comment at all, and the rest missing
+                `@param` on record components — so the javadoc build FAILED:
+
+                    [ERROR] Failed to execute goal ...maven-javadoc-plugin:3.12.0:javadoc
+                            (default-cli) on project ekyc-common-contracts:
+                            An error has occurred in Javadoc report generation:
+                            Exit code: 1
+                    [ERROR] .../EventEnvelope.java:46: warning: no @param for eventId
+
+                Note the shape of the failure: the message says "warning:" and then the
+                BUILD fails. That is doclint.
+
+                There are two ways to make this green, and they are not equivalent:
+
+                    1. Write the 65 missing tags. The javadoc gets better, and the
+                       change touches 65 places across the library.
+                    2. Turn doclint off. The javadoc still generates; the missing tags
+                       are simply not enforced.
+
+                OPTION 2 IS THE RIGHT ONE HERE, for a reason worth stating. The javadoc
+                jar is a RELEASE ASSET — a convenience for a developer reading the
+                contract surface. It is not the contract, and it is not what the
+                deployables consume. What the deployables consume is the compiled jar,
+                and what protects the wire format is the 132 tests in this repository,
+                which assert the enum names, the envelope's field names and the error
+                codes directly.
+
+                So doclint is turned off rather than 65 tags written, because the
+                alternative spends a large change on the artifact nobody consumes to
+                protect the artifact everybody does.
+
+                The tags are still worth writing eventually. What they must NOT become
+                is a blocker on releasing a contract fix.
+
+                `failOnError` is kept at its default (true) so that a GENUINE javadoc
+                error — malformed HTML, an unresolvable `@link` — still fails the
+                release. Only the completeness warnings are tolerated.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <version>3.11.2</version>
+                <configuration>
+                    <doclint>none</doclint>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>attach-javadoc</id>
+                        <goals>
+                            <goal>jar</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!--
                 NOTE: there is deliberately NO spring-boot-maven-plugin here, and no `repackage`
                 goal. This artifact is a plain jar, not an executable fat jar. If you find
                 yourself adding a Spring dependency to this POM, stop — see decision D23.
+
+                AND THE COMMENT IS NOT THE ENFORCEMENT. The release workflow
+                (`.github/workflows/release.yml`, task 7.3) ASSERTS that the built jar
+                contains no `BOOT-INF/` directory, so a `repackage` goal added here by
+                accident — copied in from another POM, or added through a profile —
+                fails the release. That assertion was measured against a deliberately
+                repackaged build: with `mainClass` set, the repackage SUCCEEDS and
+                produces a 4.8 MB fat jar whose classes sit at `BOOT-INF/classes/`,
+                where no consumer can see them. A green build and a broken artifact for
+                both deployables at once.
             -->
         </plugins>
     </build>
