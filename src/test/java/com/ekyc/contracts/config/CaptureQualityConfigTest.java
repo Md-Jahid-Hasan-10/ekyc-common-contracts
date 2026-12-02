@@ -42,7 +42,7 @@ class CaptureQualityConfigTest {
         assertThat(config.glare().maxRatio()).isBetween(0.0, 1.0);
         assertThat(config.glare().luminanceThreshold()).isBetween(1, 255);
         assertThat(config.exposure().minMean()).isLessThan(config.exposure().maxMean());
-        assertThat(config.exposure().minStdDev()).isGreaterThan(0.0);
+        assertThat(config.exposure().minContrastRatio()).isBetween(0.0, 1.0);
         assertThat(config.frame().minDocumentVertices()).isGreaterThanOrEqualTo(3);
         assertThat(config.frame().cannyHighThreshold())
                 .isGreaterThan(config.frame().cannyLowThreshold());

@@ -120,10 +120,10 @@ public record CaptureQualityConfig(@JsonProperty("version") int version,
      *
      * @param minMean the mean luminance below which the capture is too dark
      * @param maxMean the mean luminance above which the capture is too bright
-     * @param minStdDev the standard deviation below which the capture has too little contrast
+     * @param minContrastRatio the contrast ratio below which the capture has too little detail
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Exposure(double minMean, double maxMean, double minStdDev) {
+    public record Exposure(double minMean, double maxMean, double minContrastRatio) {
 
         public Exposure {
             if (minMean < 0.0 || minMean > 255.0) {
@@ -138,9 +138,9 @@ public record CaptureQualityConfig(@JsonProperty("version") int version,
                 throw new IllegalArgumentException(
                         "minMean must be below maxMean, was: " + minMean + " and " + maxMean);
             }
-            if (minStdDev < 0.0) {
-                throw new IllegalArgumentException("minStdDev must not be negative, was: "
-                        + minStdDev);
+            if (minContrastRatio < 0.0 || minContrastRatio > 1.0) {
+                throw new IllegalArgumentException(
+                        "minContrastRatio must be between 0 and 1, was: " + minContrastRatio);
             }
         }
     }
