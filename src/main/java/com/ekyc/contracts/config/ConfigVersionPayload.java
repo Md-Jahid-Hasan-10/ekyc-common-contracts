@@ -2,10 +2,13 @@ package com.ekyc.contracts.config;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.ekyc.contracts.domain.StepType;
 
 /**
  * The snapshot a session pins.
@@ -47,12 +50,40 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  * of truth about what may run when — {@code dependsOn} is. See {@link ModuleConfig}. A config
  * whose list order contradicts its dependency graph is unsound, and
  * {@link #validate()} says so.
+ *
+ * <h2>The per-step configuration</h2>
+ *
+ * <p>{@link #modules} says which steps run, in what order, and whether they are required.
+ * It does not say what the step <em>asks</em>. The branch step needs to know whether the
+ * customer chooses a branch or the bank assigns one, and which branches exist; the
+ * questionnaire step needs the bank's questions and their rules. A bank that publishes a
+ * config with eleven branches and a bank that publishes one with three are different
+ * products, and the customer sees the difference on their phone.
+ *
+ * <p>So the configuration lives in {@link #stepConfig}, keyed by step type — a step's
+ * configuration is found by naming the step and nothing else is consulted.
+ *
+ * <p><strong>WHY IT IS A FREE-FORM MAP AND NOT A TYPED RECORD PER STEP.</strong> The
+ * contents are the tenant's, and the tenant's product decides what a step asks. A typed
+ * {@code BranchConfig} and a typed {@code QuestionnaireConfig} would put two very
+ * different schemas in this library, and the next step a bank invents would need a new
+ * record here before a single customer could use it. A free-form map keeps the contract
+ * library free of product decisions it is not the owner of, and the payload stays
+ * <strong>one</strong> pinned snapshot — the same reason the per-step configuration is
+ * part of the payload rather than a table of its own with its own versioning.
+ *
+ * <p><strong>IT IS PART OF THE PINNED SNAPSHOT, AND THAT IS THE POINT.</strong> A session
+ * that started under version 4 must still be rendered under version 4's branches, three
+ * days later, because that is the journey the customer began. Reading the currently
+ * published version instead would let a config publish change the questions under a
+ * customer who is halfway through answering the old ones.
  */
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record ConfigVersionPayload(int version,
                                    List<ModuleConfig> modules,
                                    RiskConfig risk,
-                                   QuestionnaireRef questionnaire) {
+                                   QuestionnaireRef questionnaire,
+                                   Map<StepType, Map<String, Object>> stepConfig) {
 
     public ConfigVersionPayload {
         if (version < 1) {
@@ -60,6 +91,44 @@ public record ConfigVersionPayload(int version,
                     + version);
         }
         modules = List.copyOf(Objects.requireNonNull(modules, "modules are required"));
+        stepConfig = copyStepConfig(stepConfig);
+    }
+
+    /**
+     * A payload with no per-step configuration.
+     *
+     * <p>Kept so the four-field construction stays readable — the common case is a config
+     * that configures the FLOW (which steps, in what order) and nothing else.
+     */
+    public ConfigVersionPayload(int version,
+                                 List<ModuleConfig> modules,
+                                 RiskConfig risk,
+                                 QuestionnaireRef questionnaire) {
+        this(version, modules, risk, questionnaire, Map.of());
+    }
+
+    /**
+     * Copies the per-step configuration defensively.
+     *
+     * <p><strong>WHY THE INNER MAPS ARE COPIED AND NOT JUST WRAPPED.</strong> The inner map
+     * is the tenant's own JSON, deserialised into a mutable map. A record is supposed to be
+     * immutable, and a caller that holds a reference to the inner map could still change it
+     * after the payload is constructed — which would mean the pinned snapshot the session
+     * captured is not the snapshot the payload holds.
+     */
+    private static Map<StepType, Map<String, Object>> copyStepConfig(
+            Map<StepType, Map<String, Object>> stepConfig) {
+        if (stepConfig == null || stepConfig.isEmpty()) {
+            return Map.of();
+        }
+        Map<StepType, Map<String, Object>> copied = new LinkedHashMap<>();
+        for (Map.Entry<StepType, Map<String, Object>> entry : stepConfig.entrySet()) {
+            Objects.requireNonNull(entry.getKey(), "a step type in stepConfig must not be null");
+            copied.put(entry.getKey(), entry.getValue() == null
+                    ? Map.of()
+                    : Map.copyOf(entry.getValue()));
+        }
+        return Map.copyOf(copied);
     }
 
     /**
@@ -90,6 +159,20 @@ public record ConfigVersionPayload(int version,
             }
         }
         return null;
+    }
+
+    /**
+     * The per-step configuration for one step, or an empty map if it has none.
+     *
+     * <p><strong>AN UNCONFIGURED STEP IS AN EMPTY MAP, NOT AN ERROR.</strong> A step with
+     * no configuration is a step that asks nothing the customer has to choose — the client
+     * renders it without any options. Throwing would mean a bank that configures the flow
+     * but not the steps' contents cannot publish a working config, and the failure would
+     * surface as a publish-time refusal for something that is perfectly valid.
+     */
+    public Map<String, Object> stepConfigFor(StepType stepType) {
+        Map<String, Object> config = stepConfig.get(stepType);
+        return config == null ? Map.of() : config;
     }
 
     /**
