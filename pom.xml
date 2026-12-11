@@ -16,8 +16,16 @@
 
         Both deployables consume it via a local `mvn clean install` — there is no artifact
         registry (decision D4). See decision D28.
+
+        0.2.0 — adds NID_VERIFICATION to the StepType enum. The step type's value set is
+        CONTRACT (the step registry is keyed on it, the session rows record it, and the
+        bank's webhook payload carries it), so adding a value is a breaking change and
+        gets a version of its own, exactly as 0.1.0's comment promises. A consumer that
+        switches over StepType exhaustively will not compile against 0.2.0 — which is the
+        point: it is a compile-time failure in the consumer rather than a step that
+        silently never renders.
     -->
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <packaging>jar</packaging>
 
     <name>ekyc-common-contracts</name>

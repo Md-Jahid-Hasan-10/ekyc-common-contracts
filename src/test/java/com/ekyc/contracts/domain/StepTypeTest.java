@@ -18,22 +18,49 @@ import org.junit.jupiter.api.Test;
 class StepTypeTest {
 
     @Test
-    @DisplayName("has exactly the 9 canonical step types, in the PRD journey order")
+    @DisplayName("has exactly the 15 canonical step types")
     void hasTheExactValueSet() {
         assertEquals(
                 List.of(StepType.PHONE_OTP, StepType.ID_VERIFICATION, StepType.LIVENESS,
-                        StepType.FACE_MATCH, StepType.QUESTIONNAIRE, StepType.PROOF_OF_ADDRESS,
-                        StepType.E_SIGNATURE, StepType.EMAIL_OTP, StepType.BRANCH_DETAILS),
+                        StepType.FACE_MATCH, StepType.QUESTIONNAIRE, StepType.NID_VERIFICATION,
+                        StepType.PROOF_OF_ADDRESS, StepType.E_SIGNATURE, StepType.EMAIL_OTP,
+                        StepType.BRANCH_DETAILS, StepType.CUSTOMER_INFORMATION,
+                        StepType.ACCOUNT_TYPE, StepType.ACCOUNT_INFORMATION,
+                        StepType.NOMINEE_INFORMATION, StepType.SERVICE_ENROLLMENT),
                 Arrays.asList(StepType.values()),
-                "canonical source: PRD 5.1 and 5.2. Note plan.md lists a different order "
-                        + "(BRANCH_DETAILS and E_SIGNATURE before EMAIL_OTP); the PRD wins. "
-                        + "See decision D36.");
+                "canonical source: PRD 5.1 and 5.2 for the first ten. The five "
+                        + "account-opening steps were added for the nine-step journey "
+                        + "(11 Dec 2026) and are appended, so the enum's ORDINAL of every "
+                        + "pre-existing value is unchanged — a step type is a NAME on the "
+                        + "wire, never a number.");
     }
 
     @Test
-    @DisplayName("has exactly 9 values")
-    void hasNineValues() {
-        assertEquals(9, StepType.values().length);
+    @DisplayName("has exactly 15 values")
+    void hasFifteenValues() {
+        assertEquals(15, StepType.values().length);
+    }
+
+    @Test
+    @DisplayName("the five account-opening steps are present")
+    void accountOpeningStepsArePresent() {
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.CUSTOMER_INFORMATION));
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.ACCOUNT_TYPE));
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.ACCOUNT_INFORMATION));
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.NOMINEE_INFORMATION));
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.SERVICE_ENROLLMENT),
+                "the nine-step journey is PHONE_OTP, BRANCH_DETAILS, NID_VERIFICATION, "
+                        + "CUSTOMER_INFORMATION, ACCOUNT_TYPE, ACCOUNT_INFORMATION, "
+                        + "NOMINEE_INFORMATION, SERVICE_ENROLLMENT, QUESTIONNAIRE");
+    }
+
+    @Test
+    @DisplayName("NID_VERIFICATION is present — the customer photographs their national ID")
+    void nidVerificationIsPresent() {
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.NID_VERIFICATION),
+                "NID_VERIFICATION is the national-ID photo step. It is NOT the same as "
+                        + "ID_VERIFICATION, which is the guided capture whose OCR output "
+                        + "the customer corrects.");
     }
 
     @Test
