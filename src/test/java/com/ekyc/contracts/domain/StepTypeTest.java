@@ -18,11 +18,12 @@ import org.junit.jupiter.api.Test;
 class StepTypeTest {
 
     @Test
-    @DisplayName("has exactly the 15 canonical step types")
+    @DisplayName("has exactly the 16 canonical step types")
     void hasTheExactValueSet() {
         assertEquals(
                 List.of(StepType.PHONE_OTP, StepType.ID_VERIFICATION, StepType.LIVENESS,
                         StepType.FACE_MATCH, StepType.QUESTIONNAIRE, StepType.NID_VERIFICATION,
+                        StepType.FACE_VERIFICATION,
                         StepType.PROOF_OF_ADDRESS, StepType.E_SIGNATURE, StepType.EMAIL_OTP,
                         StepType.BRANCH_DETAILS, StepType.CUSTOMER_INFORMATION,
                         StepType.ACCOUNT_TYPE, StepType.ACCOUNT_INFORMATION,
@@ -30,15 +31,17 @@ class StepTypeTest {
                 Arrays.asList(StepType.values()),
                 "canonical source: PRD 5.1 and 5.2 for the first ten. The five "
                         + "account-opening steps were added for the nine-step journey "
-                        + "(11 Dec 2026) and are appended, so the enum's ORDINAL of every "
-                        + "pre-existing value is unchanged — a step type is a NAME on the "
-                        + "wire, never a number.");
+                        + "(11 Dec 2026) and are appended. FACE_VERIFICATION was added "
+                        + "(13 Dec 2026) beside NID_VERIFICATION, which is where the PRD "
+                        + "lists it — so the ORDINAL of every value after it shifted by "
+                        + "one. That is safe: a step type is a NAME on the wire, never a "
+                        + "number.");
     }
 
     @Test
-    @DisplayName("has exactly 15 values")
-    void hasFifteenValues() {
-        assertEquals(15, StepType.values().length);
+    @DisplayName("has exactly 16 values")
+    void hasSixteenValues() {
+        assertEquals(16, StepType.values().length);
     }
 
     @Test
@@ -93,5 +96,13 @@ class StepTypeTest {
         assertTrue(Arrays.asList(StepType.values()).contains(StepType.EMAIL_OTP),
                 "decision D27: the customer gives both a phone and an email during the "
                         + "journey, and only a verified contact is deliverable");
+    }
+
+    @Test
+    @DisplayName("FACE_VERIFICATION is present — the customer photographs their own face")
+    void faceVerificationIsPresent() {
+        assertTrue(Arrays.asList(StepType.values()).contains(StepType.FACE_VERIFICATION),
+                "FACE_VERIFICATION is the selfie step. It is NOT the same as FACE_MATCH, "
+                        + "which is the comparison itself and requires LIVENESS.");
     }
 }
