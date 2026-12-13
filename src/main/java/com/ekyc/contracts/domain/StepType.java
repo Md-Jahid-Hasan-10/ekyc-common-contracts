@@ -35,12 +35,12 @@ package com.ekyc.contracts.domain;
  * 1  PHONE_OTP
  * 2  BRANCH_DETAILS
  * 3  NID_VERIFICATION
- * 4  CUSTOMER_INFORMATION
- * 5  ACCOUNT_TYPE
- * 6  ACCOUNT_INFORMATION
- * 7  NOMINEE_INFORMATION
- * 8  SERVICE_ENROLLMENT
- * 9  QUESTIONNAIRE
+ * 4  FACE_VERIFICATION
+ * 5  CUSTOMER_INFORMATION
+ * 6  ACCOUNT_TYPE
+ * 7  ACCOUNT_INFORMATION
+ * 8  NOMINEE_INFORMATION
+ * 9  SERVICE_ENROLLMENT
  * </pre>
  *
  * <p>The enum's order is only the order the PRD lists the steps in, and it is kept stable
@@ -94,6 +94,23 @@ public enum StepType {
      * must be finishable end to end.
      */
     NID_VERIFICATION,
+
+    /**
+     * The customer takes a selfie, and the platform compares it with the face on their
+     * identity card.
+     *
+     * <p><strong>WHY THIS IS NOT {@code FACE_MATCH}.</strong> The PRD's {@code FACE_MATCH}
+     * requires {@code LIVENESS} — a liveness check, which is a proof that the person in
+     * front of the camera is a person and not a photograph of one. This step is the
+     * selfie itself, and it sits directly after the identity card: the customer has
+     * photographed the card, and now they photograph themselves, so the two can be
+     * compared.
+     *
+     * <p><strong>AND WHY IT IS OPTIONAL FOR A TENANT.</strong> A tenant that has no
+     * facial comparison — or that has no face on its cards — switches it off, and the
+     * journey carries on without it. The step is enabled by default.
+     */
+    FACE_VERIFICATION,
 
     /** Proof of address. Stub in V1. */
     PROOF_OF_ADDRESS,
